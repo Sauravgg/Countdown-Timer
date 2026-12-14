@@ -1,104 +1,158 @@
-let timers = []; // store all timer objects
+(() => {
+  "use strict";
+  const STORAGE_KEY = "countdown-timer:v1";
+  const form = document.getElementById("timerForm");
+  const dateInput = document.getElementById("date");
+  const timeInput = document.getElementById("time");
+  const timersContainer = document.getElementById("timersContainer");
+  const timers = new Map();
 
-document.getElementById("addTimerBtn").addEventListener("click", function() {
-  const dateInput = document.getElementById("date").value;
-  const timeInput = document.getElementById("time").value;
+  const localDateValue = (date) => {
+    const offset = date.getTimezoneOffset() * 60000;
+    return new Date(date.getTime() - offset).toISOString().slice(0, 10);
+  };
+  dateInput.min = localDateValue(new Date());
 
-  if (!dateInput || !timeInput) {
-    alert("Please select both date and time!");
-    return;
+  function saveTimers() {
+    const snapshot = Array.from(timers.values()).map(({id, title, targetTime, paused, remaining, completed}) =>
+      ({id, title, targetTime, paused, remaining, completed}));
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot)); }
+    catch (error) { console.warn("Countdowns could not be saved in this browser.", error); }
   }
 
-  const targetDateTime = new Date(`${dateInput}T${timeInput}:00`).getTime();
-  const timerId = Date.now(); // unique ID
+  function formatDuration(milliseconds) {
+    const total = Math.max(0, Math.ceil(milliseconds / 1000));
+    const values = [
+      [Math.floor(total / 86400), "Days"],
+      [Math.floor((total % 86400) / 3600), "Hours"],
+      [Math.floor((total % 3600) / 60), "Minutes"],
+      [total % 60, "Seconds"]
+    ];
+    return values.map(([value, label]) => `${String(value).padStart(2, "0")} ${label}`).join("  ");
+  }
 
-  const timersContainer = document.getElementById("timersContainer");
+  function element(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
 
-  // Create card
-  const card = document.createElement("div");
-  card.className = "timer-card";
-  card.id = `timer-${timerId}`;
-  card.innerHTML = `
-    <h3>Countdown</h3>
-    <div class="timer-display" id="display-${timerId}">
-      00 Days 00 Hours 00 Minutes 00 Seconds
-    </div>
-    <div class="complete-message" id="message-${timerId}"></div>
-    <div class="controls">
-      <button class="pause" onclick="pauseTimer(${timerId})">Pause</button>
-      <button class="resume" onclick="resumeTimer(${timerId})">Resume</button>
-      <button class="delete" onclick="deleteTimer(${timerId})">Delete</button>
-    </div>
-  `;
-  timersContainer.appendChild(card);
+  function render(timer) {
+    const card = element("article", "timer-card");
+    card.id = `timer-${timer.id}`;
+    const heading = element("h2", "timer-title", timer.title || "Countdown");
+    const display = element("p", "timer-display", "");
+    display.id = `display-${timer.id}`;
+    display.setAttribute("role", "timer");
+    const message = element("p", "complete-message", "");
+    message.id = `message-${timer.id}`;
+    const controls = element("div", "controls");
+    [["pause", "Pause"], ["resume", "Resume"], ["delete", "Delete"]].forEach(([action, label]) => {
+      const button = element("button", action, label);
+      button.type = "button";
+      button.dataset.action = action;
+      button.dataset.timerId = timer.id;
+      controls.appendChild(button);
+    });
+    card.append(heading, display, message, controls);
+    timersContainer.appendChild(card);
+    Object.assign(timer, {card, display, message});
+    update(timer);
+  }
 
-  // Timer object
-  const timerObj = {
-    id: timerId,
-    targetTime: targetDateTime,
-    remaining: targetDateTime - new Date().getTime(),
-    interval: null,
-    paused: false
-  };
-
-  // Start countdown
-  startCountdown(timerObj);
-  timers.push(timerObj);
-});
-
-function startCountdown(timerObj) {
-  timerObj.interval = setInterval(function() {
-    if (timerObj.paused) return; // skip update if paused
-
-    const now = new Date().getTime();
-    timerObj.remaining = timerObj.targetTime - now;
-
-    const display = document.getElementById(`display-${timerObj.id}`);
-    const message = document.getElementById(`message-${timerObj.id}`);
-
-    if (timerObj.remaining <= 0) {
-      clearInterval(timerObj.interval);
-      display.innerHTML = "00 Days 00 Hours 00 Minutes 00 Seconds";
-      message.innerHTML = "🎉 Time's up!";
+  function update(timer) {
+    if (timer.completed) {
+      timer.display.textContent = formatDuration(0);
+      timer.message.textContent = "🎉 Time's up!";
+      timer.card.classList.add("is-complete");
+      timer.card.querySelector('[data-action="pause"]').disabled = true;
+      timer.card.querySelector('[data-action="resume"]').disabled = true;
       return;
     }
-
-    const days = Math.floor(timerObj.remaining / (1000 * 60 * 60 * 24));
-    const hours = Math.floor((timerObj.remaining % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
-    const minutes = Math.floor((timerObj.remaining % (1000 * 60 * 60)) / (1000 * 60));
-    const seconds = Math.floor((timerObj.remaining % (1000 * 60)) / 1000);
-
-    display.innerText = 
-      `${days.toString().padStart(2, "0")} Days 
-       ${hours.toString().padStart(2, "0")} Hours 
-       ${minutes.toString().padStart(2, "0")} Minutes 
-       ${seconds.toString().padStart(2, "0")} Seconds`;
-  }, 1000);
-}
-
-// Pause timer
-function pauseTimer(id) {
-  const timer = timers.find(t => t.id === id);
-  if (timer && !timer.paused) {
-    timer.paused = true;
+    const remaining = timer.paused ? timer.remaining : timer.targetTime - Date.now();
+    if (remaining <= 0) {
+      timer.completed = true;
+      timer.paused = false;
+      timer.remaining = 0;
+      update(timer);
+      saveTimers();
+      return;
+    }
+    timer.display.textContent = formatDuration(remaining);
+    timer.message.textContent = timer.paused ? "Paused" : "";
+    timer.card.querySelector('[data-action="pause"]').disabled = timer.paused;
+    timer.card.querySelector('[data-action="resume"]').disabled = !timer.paused;
   }
-}
 
-// Resume timer
-function resumeTimer(id) {
-  const timer = timers.find(t => t.id === id);
-  if (timer && timer.paused) {
-    timer.targetTime = new Date().getTime() + timer.remaining;
-    timer.paused = false;
-  }
-}
+  function tick() { timers.forEach(update); }
 
-// Delete timer
-function deleteTimer(id) {
-  const timerIndex = timers.findIndex(t => t.id === id);
-  if (timerIndex > -1) {
-    clearInterval(timers[timerIndex].interval);
-    document.getElementById(`timer-${id}`).remove();
-    timers.splice(timerIndex, 1); // remove from array
+  function addTimer(title, targetTime) {
+    const id = window.crypto && crypto.randomUUID ? crypto.randomUUID() :
+      `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    const timer = {id, title: title.trim() || "Countdown", targetTime,
+      paused: false, remaining: targetTime - Date.now(), completed: false};
+    timers.set(id, timer);
+    render(timer);
+    saveTimers();
   }
-}
+
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (!form.reportValidity()) return;
+    const target = new Date(`${dateInput.value}T${timeInput.value}`).getTime();
+    if (!Number.isFinite(target) || target <= Date.now()) {
+      alert("Choose a date and time in the future.");
+      return;
+    }
+    addTimer(document.getElementById("timerTitle").value, target);
+    form.reset();
+    dateInput.min = localDateValue(new Date());
+  });
+
+  timersContainer.addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-action]");
+    if (!button) return;
+    const timer = timers.get(button.dataset.timerId);
+    if (!timer) return;
+    if (button.dataset.action === "pause" && !timer.paused && !timer.completed) {
+      timer.remaining = Math.max(0, timer.targetTime - Date.now());
+      timer.paused = true;
+      if (timer.remaining === 0) timer.completed = true;
+      update(timer);
+      saveTimers();
+    } else if (button.dataset.action === "resume" && timer.paused && !timer.completed) {
+      timer.targetTime = Date.now() + timer.remaining;
+      timer.paused = false;
+      update(timer);
+      saveTimers();
+    } else if (button.dataset.action === "delete") {
+      timers.delete(timer.id);
+      timer.card.remove();
+      saveTimers();
+    }
+  });
+
+  function restore() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+      if (!Array.isArray(saved)) return;
+      saved.forEach((item) => {
+        if (!item || typeof item.id !== "string") return;
+        const targetTime = Number(item.targetTime);
+        const remaining = Number(item.remaining);
+        if (!Number.isFinite(targetTime) || !Number.isFinite(remaining)) return;
+        const timer = {id: item.id, title: typeof item.title === "string" ? item.title : "Countdown",
+          targetTime, paused: Boolean(item.paused), remaining: Math.max(0, remaining),
+          completed: Boolean(item.completed)};
+        if (!timer.paused && !timer.completed && timer.targetTime <= Date.now()) timer.completed = true;
+        timers.set(timer.id, timer);
+        render(timer);
+      });
+    } catch (error) { console.warn("Saved countdown data could not be restored.", error); }
+  }
+
+  restore();
+  tick();
+  window.setInterval(tick, 1000);
+})();
