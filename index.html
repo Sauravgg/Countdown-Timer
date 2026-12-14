@@ -9,16 +9,18 @@
 <body>
   <h1>Countdown Timer</h1>
 
-  <!-- Input Form -->
-  <div class="input-section">
-    <label for="date">Select Date: </label>
-    <input type="date" id="date">
-    
-    <label for="time">Select Time: </label>
-    <input type="time" id="time">
+  <form class="input-section" id="timerForm">
+    <label for="timerTitle">Timer name (optional)</label>
+    <input type="text" id="timerTitle" maxlength="60" placeholder="e.g. Project deadline">
 
-    <button id="addTimerBtn">Add Timer</button>
-  </div>
+    <label for="date">Select date</label>
+    <input type="date" id="date" required>
+
+    <label for="time">Select time</label>
+    <input type="time" id="time" required>
+
+    <button id="addTimerBtn" type="submit">Add Timer</button>
+  </form>
 
   <!-- Timers Container -->
   <div id="timersContainer"></div>
